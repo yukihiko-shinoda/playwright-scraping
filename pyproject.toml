@@ -84,3 +84,7 @@ python_version = "3.14"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+  "xvfb: requires starting Xvfb on Linux, which needs a writable /tmp/.X11-unix (deselect with '-m \"not xvfb\"')",
+]
+addopts = ["--strict-markers"]

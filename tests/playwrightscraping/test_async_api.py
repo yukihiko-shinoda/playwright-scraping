@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yukihiko Shinoda
+# SPDX-License-Identifier: MIT
+"""Tests for async_api module."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import TYPE_CHECKING
+
+import pytest
+
+from playwrightscraping.async_api import FirefoxScrapingBrowser
+from playwrightscraping.async_api import ResponseChecker
+from playwrightscraping.async_api import ScrapingBrowser
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from playwright.async_api import Route
+
+HTML = '<html><body><p id="target">Hello</p></body></html>'
+# Reason: The `.test` TLD is reserved and never resolves, and every request to it is fulfilled by `page.route()`:
+# - RFC 2606 Reserved Top Level DNS Names, Section 2
+#   https://www.rfc-editor.org/rfc/rfc2606.html#section-2
+URL_API = "https://example.test/api/balance"
+
+
+async def fulfill_json(route: Route) -> None:
+    await route.fulfill(status=200, content_type="application/json", body=json.dumps({"balance": 12345}))
+
+
+class TestScrapingBrowser:
+    async def test_wait_for(self) -> None:
+        async with ScrapingBrowser() as browser:
+            await browser.page.set_content(HTML)
+            locator = await browser.wait_for("#target", timeout=5)
+            assert await locator.inner_text() == "Hello"
+
+    async def test_hides_webdriver(self) -> None:
+        async with ScrapingBrowser() as browser:
+            await browser.page.goto("about:blank")
+            assert await browser.page.evaluate("navigator.webdriver") is not True
+
+    async def test_storage_state_saves_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.json"
+        async with ScrapingBrowser() as browser:
+            await browser.storage_state(path)
+        assert "cookies" in json.loads(path.read_text())
+
+    async def test_storage_state_loads_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.json"
+        cookie = {"name": "session", "value": "v", "domain": "example.test", "path": "/"}
+        path.write_text(json.dumps({"cookies": [cookie], "origins": []}))
+        async with ScrapingBrowser(storage_state=path) as browser:
+            cookies = await browser.context.cookies()
+        assert [c["name"] for c in cookies] == ["session"]
+
+    async def test_takes_screenshot_on_exit(self, tmp_path: Path) -> None:
+        path = tmp_path / "final.png"
+        async with ScrapingBrowser(take_screenshot=True, screenshot_path=str(path)) as browser:
+            await browser.page.set_content(HTML)
+        assert path.stat().st_size > 0
+
+    async def test_context_raises_before_enter(self) -> None:
+        with pytest.raises(RuntimeError):
+            _ = ScrapingBrowser().context
+
+
+@pytest.mark.xvfb
+class TestFirefoxScrapingBrowser:
+    async def test_wait_for(self) -> None:
+        async with FirefoxScrapingBrowser() as browser:
+            await browser.page.set_content(HTML)
+            locator = await browser.wait_for("#target", timeout=5)
+            assert await locator.inner_text() == "Hello"
+
+    async def test_storage_state_saves_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "state.json"
+        async with FirefoxScrapingBrowser() as browser:
+            await browser.storage_state(path)
+        assert "cookies" in json.loads(path.read_text())
+
+
+class TestResponseChecker:
+    async def test_log_response_matching_key(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+        async with ScrapingBrowser(response_checker=ResponseChecker("/api/")) as browser:
+            await browser.page.route("https://example.test/**", fulfill_json)
+            response = await browser.page.goto(URL_API)
+            assert response is not None
+            await response.finished()
+        assert any(URL_API in record.getMessage() for record in caplog.records)

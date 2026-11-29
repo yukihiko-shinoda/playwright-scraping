@@ -17,10 +17,14 @@ Repository = "https://github.com/yukihiko-shinoda/playwright-scraping"
 
 [dependency-groups]
 dev = [
-  "mypy>=1.18",
-  "pytest>=8.4",
+  # The `basic` extra installs the linters, the test tools, and the build tools run by `uv run inv`, and the
+  # `xenon` extra installs radon and xenon:
+  # - invokelint · PyPI
+  #   https://pypi.org/project/invokelint/
+  # - Zenn article of the recommended settings
+  #   https://zenn.dev/y_shinoda/articles/python-development-settings-pyproject-toml
+  "invokelint[basic,xenon]>=0.23.0",
   "pytest-asyncio>=1.2",
-  "ruff>=0.14",
 ]
 
 [build-system]
@@ -36,30 +40,94 @@ module-name = "playwrightscraping"
 # Reason: The package lives at the repository root rather than under `src/`.
 module-root = ""
 
+[tool.bandit.assert_used]
+skips = ["tests/*.py"]
+
+[tool.coverage.report]
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+]
+
+[tool.coverage.run]
+source = ["playwrightscraping"]
+
+[tool.docformatter]
+recursive = true
+black = true
+wrap-descriptions = 119
+wrap-summaries = 119
+
+[tool.flake8]
+exclude = [".venv"]
+# Same as the recommended settings in the Zenn article linked from `[dependency-groups]`.
+# E203 and E701 conflict with the Ruff formatter:
+# - Conflicting lint rules | Ruff
+#   https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+extend_ignore = ["E203", "E501", "E701", "H306", "H601"]
+extend_select = ["B9"]
+# Reason: Multiprocessing of flake8 fails in the sandbox of Claude Code.
+jobs = 1
+max_line_length = 109
+show_source = true
+statistics = true
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+
+[tool.pylint]
+disable = ["line-too-long"]
+
+[tool.pylint.basic]
+docstring-min-length = "7"
+
+[tool.pylint.options]
+min-public-methods = "1"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+  "slow: marks tests as slow, which `inv test` skips (run `inv test.all` to include them)",
+  "xvfb: requires starting Xvfb on Linux, which needs a writable /tmp/.X11-unix (deselect with '-m \"not xvfb\"')",
+]
+addopts = ["--strict-markers"]
+
 [tool.ruff]
 line-length = 119
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["ALL"]
+select = ["ALL", "D401"]
 ignore = [
   # Reason: These conflict with the Ruff formatter:
   # - Conflicting lint rules | Ruff
   #   https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
   "COM812",
-  # Reason: Docstrings are omitted when the block is 7 lines or fewer and self-evident, so short methods, magic
-  # methods, and `__init__` don't require one.
+  # Reason: Docstrings are omitted when the block is 7 lines or fewer and self-evident, which Pylint checks with
+  # `docstring-min-length` instead.
+  "D101",
   "D102",
+  "D103",
   "D105",
+  "D106",
   "D107",
+  # Reason: The line length is checked by `ruff format` and flake8.
+  "E501",
 ]
-# Reason: The `# noqa: B907` is for flake8-bugbear's opinionated warning, which Ruff doesn't implement:
+# Reason: Ruff doesn't implement these rules of flake8 plugins, and removes their `# noqa` as unused without this:
 # - external | Ruff
 #   https://docs.astral.sh/ruff/settings/#lint_external
-external = ["B907"]
+external = ["B043", "B901", "B903", "B907", "B909", "B950", "DUO", "H"]
+unfixable = ["SIM108"]
 
-[tool.ruff.lint.pydocstyle]
-convention = "google"
+[tool.ruff.lint.isort]
+force-single-line = true
+
+[tool.ruff.lint.mccabe]
+max-complexity = 5
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
@@ -73,18 +141,5 @@ convention = "google"
   "SLF001",
 ]
 
-[tool.ruff.lint.isort]
-force-single-line = true
-
-[tool.mypy]
-strict = true
-python_version = "3.14"
-
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
-markers = [
-  "xvfb: requires starting Xvfb on Linux, which needs a writable /tmp/.X11-unix (deselect with '-m \"not xvfb\"')",
-]
-addopts = ["--strict-markers"]
+[tool.ruff.lint.pydocstyle]
+convention = "google"

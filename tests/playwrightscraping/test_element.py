@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 
 class TestGetText:
+    """Tests for get_text()."""
+
     def test_visible_text(self, sync_page: Page) -> None:
         assert get_text(sync_page.locator("#visible")) == "Visible text"
 

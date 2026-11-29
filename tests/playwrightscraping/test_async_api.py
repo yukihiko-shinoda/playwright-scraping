@@ -32,6 +32,8 @@ async def fulfill_json(route: Route) -> None:
 
 
 class TestScrapingBrowser:
+    """Tests for ScrapingBrowser."""
+
     async def test_wait_for(self) -> None:
         async with ScrapingBrowser() as browser:
             await browser.page.set_content(HTML)
@@ -99,6 +101,8 @@ class TestScrapingBrowser:
 
 @pytest.mark.xvfb
 class TestFirefoxScrapingBrowser:
+    """Tests for FirefoxScrapingBrowser."""
+
     async def test_wait_for(self) -> None:
         async with FirefoxScrapingBrowser() as browser:
             await browser.page.set_content(HTML)
@@ -126,6 +130,8 @@ async def request_api(response_checker: ResponseChecker) -> None:
 
 
 class TestResponseChecker:
+    """Tests for ResponseChecker."""
+
     async def test_log_response_without_body_by_default(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG)
         await request_api(ResponseChecker("/api/"))

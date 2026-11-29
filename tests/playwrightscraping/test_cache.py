@@ -10,6 +10,8 @@ from playwrightscraping.cache import PlaywrightScrapingCache
 
 
 class TestPlaywrightScrapingCache:
+    """Tests for PlaywrightScrapingCache."""
+
     def test_directory_download_defaults_to_current_directory(self) -> None:
         assert PlaywrightScrapingCache().directory_download == Path("downloads")
 

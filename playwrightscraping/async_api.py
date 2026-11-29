@@ -438,7 +438,7 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
     #   https://docs.astral.sh/ruff/rules/too-many-positional-arguments/
     # - New rule: too many positional arguments · Issue #8946 · astral-sh/ruff
     #   https://github.com/astral-sh/ruff/issues/8946
-    def __init__(  # noqa: PLR0913
+    def __init__(  # noqa: PLR0913 # pylint: disable=too-many-arguments
         self,
         *,
         is_economizing: bool = False,

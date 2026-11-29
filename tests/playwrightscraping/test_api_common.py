@@ -31,7 +31,10 @@ import playwrightscraping
 
 
 class TestModuleImport:
+    """Tests for importing the package."""
+
     def test_does_not_start_subprocess(self) -> None:
+        """Importing the package doesn't start any subprocess such as `chrome --version`."""
         # Reason: The command is the running Python interpreter with constant code, without shell:
         # - B603: subprocess_without_shell_equals_true | Bandit
         #   https://bandit.readthedocs.io/en/latest/plugins/b603_subprocess_without_shell_equals_true.html
@@ -47,6 +50,8 @@ class TestModuleImport:
 
 
 class TestDefaultCustomUserAgent:
+    """Tests for the deprecated constant DEFAULT_CUSTOM_USER_AGENT."""
+
     def test_deprecated(self) -> None:
         with pytest.deprecated_call():
             user_agent = api_common.DEFAULT_CUSTOM_USER_AGENT
@@ -58,6 +63,8 @@ class TestDefaultCustomUserAgent:
 
 
 class TestLaunchArguments:
+    """Tests for LaunchArguments."""
+
     def test_browser_args_default(self) -> None:
         assert LaunchArguments().browser_args == [*DEFAULT_BROWSER_ARGS, "--remote-debugging-port=0"]
 
@@ -75,12 +82,18 @@ class TestLaunchArguments:
         browser_args = LaunchArguments(remote_debugging_port=None).browser_args
         assert not any(arg.startswith("--remote-debugging-port") for arg in browser_args)
 
-    def test_build_context_options(self) -> None:
+    def test_build_context_options_user_agent(self) -> None:
+        user_agent = LaunchArguments().build_context_options("159.0.8154.6")["user_agent"]
+        assert "Chrome/159.0.0.0" in user_agent
+        assert "Windows NT 10.0" in user_agent
+
+    def test_build_context_options_extra_http_headers(self) -> None:
+        headers = LaunchArguments().build_context_options("159.0.8154.6")["extra_http_headers"]
+        assert headers["sec-ch-ua"].startswith('"Chromium";v="159"')
+        assert headers["sec-ch-ua-platform"] == '"Windows"'
+
+    def test_build_context_options_without_storage_state_and_video(self) -> None:
         options = LaunchArguments().build_context_options("159.0.8154.6")
-        assert "Chrome/159.0.0.0" in options["user_agent"]
-        assert "Windows NT 10.0" in options["user_agent"]
-        assert options["extra_http_headers"]["sec-ch-ua"].startswith('"Chromium";v="159"')
-        assert options["extra_http_headers"]["sec-ch-ua-platform"] == '"Windows"'
         assert options["accept_downloads"] is True
         assert "storage_state" not in options
         assert "record_video_dir" not in options

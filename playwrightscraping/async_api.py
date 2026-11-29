@@ -208,24 +208,27 @@ def _system_firefox_executable() -> str | None:
     return None
 
 
+DEFAULT_XVFB_DISPLAY = ":99"
+
+
 class _FirefoxHandles(_BrowserHandles):
-    def __init__(self, *, storage_state: Path | None = None) -> None:
+    def __init__(self, *, storage_state: Path | None = None, xvfb_display: str = DEFAULT_XVFB_DISPLAY) -> None:
         super().__init__()
         self._storage_state = storage_state
+        self._xvfb_display = xvfb_display
         self._xvfb: asyncio.subprocess.Process | None = None
 
     async def __aenter__(self) -> Self:
         if sys.platform != "darwin":
             self._xvfb = await asyncio.create_subprocess_exec(
                 "/usr/bin/Xvfb",
-                ":99",
+                self._xvfb_display,
                 "-screen",
                 "0",
                 "1440x900x24",
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            os.environ["DISPLAY"] = ":99"
         return await super().__aenter__()
 
     async def __aexit__(
@@ -237,8 +240,21 @@ class _FirefoxHandles(_BrowserHandles):
         await super().__aexit__(_exc_type, _exc_value, _traceback)
         await self._stop_xvfb()
 
+    def _build_env(self) -> dict[str, str | float | bool] | None:
+        """Return the environment variables of the browser process, which uses Xvfb's display on Linux.
+
+        The DISPLAY is passed only to the browser process rather than set in `os.environ`, so that the whole Python
+        process isn't affected:
+        - BrowserType | Playwright Python
+          https://playwright.dev/python/docs/api/class-browsertype#browser-type-launch-option-env
+        """
+        if sys.platform == "darwin":
+            return None
+        return {**os.environ, "DISPLAY": self._xvfb_display}
+
     async def _launch(self, playwright: Playwright) -> Browser:
         return await playwright.firefox.launch(
+            env=self._build_env(),
             # Use Playwright's bundled Firefox rather than system Firefox.
             # System Firefox crashes on launch (GPU Helper fails to connect to
             # com.apple.hiservices-xpcservice) after being manually opened and closed.
@@ -350,9 +366,19 @@ class FirefoxScrapingBrowser(_BaseScrapingBrowser[_FirefoxHandles]):
         storage_state: Path | None = None,
         take_screenshot: bool = False,
         screenshot_path: str = "final_state.png",
+        xvfb_display: str = DEFAULT_XVFB_DISPLAY,
     ) -> None:
+        """Initialize.
+
+        Args:
+            storage_state: The file of the storage state to load into the context.
+            take_screenshot: Whether to save a screenshot of the page on exit.
+            screenshot_path: The path to save the screenshot on exit.
+            xvfb_display: The display number of Xvfb started on Linux, such as `:99`. Specify a different one for
+                each browser to launch 2 or more browsers at the same time.
+        """
         super().__init__(
-            _FirefoxHandles(storage_state=storage_state),
+            _FirefoxHandles(storage_state=storage_state, xvfb_display=xvfb_display),
             take_screenshot=take_screenshot,
             screenshot_path=screenshot_path,
         )

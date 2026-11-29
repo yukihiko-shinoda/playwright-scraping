@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -94,6 +95,11 @@ class TestFirefoxScrapingBrowser:
         async with FirefoxScrapingBrowser() as browser:
             await browser.storage_state(path)
         assert "cookies" in json.loads(path.read_text())
+
+    async def test_does_not_change_display_of_process(self) -> None:
+        display = os.environ.get("DISPLAY")
+        async with FirefoxScrapingBrowser(xvfb_display=":98"):
+            assert os.environ.get("DISPLAY") == display
 
 
 async def request_api(response_checker: ResponseChecker) -> None:

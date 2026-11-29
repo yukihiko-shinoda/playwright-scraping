@@ -1,0 +1,25 @@
+name: Test
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  call-workflow-test:
+    uses: yukihiko-shinoda/reusable-workflow-invoke-lint-test/.github/workflows/workflow.yml@33e2c7ac8a46f8e37113fb4ccb1be5497e5fd48a  # v1.1.0
+    with:
+      support-python-versions: "[ '3.15', '3.14' ]"
+      # FirefoxScrapingBrowser starts Xvfb on every platform except macOS, so its tests can't run on Windows.
+      support-os: "[ 'ubuntu-latest' ]"
+      # FirefoxScrapingBrowser starts /usr/bin/Xvfb on Linux.
+      setup-command-linux: sudo apt-get update && sudo apt-get install -y xvfb
+      # The tests launch real browsers, which Playwright doesn't install with the Python package:
+      # - Browsers | Playwright Python
+      #   https://playwright.dev/python/docs/browsers#install-system-dependencies
+      post-sync-command-linux: uv run playwright install --with-deps chromium firefox
+  call-workflow-lint:
+    uses: yukihiko-shinoda/reusable-workflow-invoke-lint-lint/.github/workflows/workflow.yml@0966c64de69c044585bbdca96980a8393c761829  # v1.0.0

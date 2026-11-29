@@ -15,6 +15,8 @@ __all__ = ["WebPage"]
 
 # Reason: This is a base class. pylint: disable=too-few-public-methods
 class WebPage:
+    """Base class of page objects, which operate a page through a browser satisfying `ScrapingBrowserProtocol`."""
+
     def __init__(self, browser: ScrapingBrowserProtocol) -> None:
         self.logger = getLogger(__name__)
         self.browser = browser

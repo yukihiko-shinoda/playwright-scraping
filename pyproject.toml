@@ -1,0 +1,143 @@
+[project]
+name = "playwrightscraping"
+version = "0.1.0"
+description = "Small building blocks for scraping with Playwright."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Yukihiko Shinoda" }]
+# Reason: Consumers are Python 3.14+ only, and the code uses Python 3.14 syntax such as PEP 758:
+# - PEP 758 – Allow except and except* expressions without parentheses
+#   https://peps.python.org/pep-0758/
+requires-python = ">=3.14"
+dependencies = ["playwright>=1.50"]
+
+[project.urls]
+Repository = "https://github.com/yukihiko-shinoda/playwright-scraping"
+
+[dependency-groups]
+dev = [
+  # The `basic` extra installs the linters, the test tools, and the build tools run by `uv run inv`. The `xenon`
+  # extra isn't installed, since the code complexity is checked by Ruff's mccabe (C901) instead:
+  # - invokelint · PyPI
+  #   https://pypi.org/project/invokelint/
+  # - Zenn article of the recommended settings
+  #   https://zenn.dev/y_shinoda/articles/python-development-settings-pyproject-toml
+  "invokelint[basic]>=0.23.0",
+  "pytest-asyncio>=1.2",
+]
+
+[build-system]
+# Reason: uv_build includes every file under the module directory, so `js/*.js` ships as package data without
+# extra configuration:
+# - Build backend | uv
+#   https://docs.astral.sh/uv/concepts/build-backend/
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "playwrightscraping"
+# Reason: The package lives at the repository root rather than under `src/`.
+module-root = ""
+
+[tool.bandit.assert_used]
+skips = ["tests/*.py"]
+
+[tool.coverage.report]
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+]
+
+[tool.coverage.run]
+source = ["playwrightscraping"]
+
+[tool.docformatter]
+recursive = true
+black = true
+wrap-descriptions = 119
+wrap-summaries = 119
+
+[tool.flake8]
+exclude = [".venv"]
+# Same as the recommended settings in the Zenn article linked from `[dependency-groups]`.
+# E203 and E701 conflict with the Ruff formatter:
+# - Conflicting lint rules | Ruff
+#   https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+extend_ignore = ["E203", "E501", "E701", "H306", "H601"]
+extend_select = ["B9"]
+# Reason: Multiprocessing of flake8 fails in the sandbox of Claude Code.
+jobs = 1
+max_line_length = 109
+show_source = true
+statistics = true
+
+[tool.mypy]
+strict = true
+
+[tool.pylint]
+disable = ["line-too-long"]
+
+[tool.pylint.basic]
+docstring-min-length = "7"
+
+[tool.pylint.options]
+min-public-methods = "1"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+  "slow: marks tests as slow, which `inv test` skips (run `inv test.all` to include them)",
+  "xvfb: requires starting Xvfb on Linux, which needs a writable /tmp/.X11-unix (deselect with '-m \"not xvfb\"')",
+]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["ALL", "D401"]
+ignore = [
+  # Reason: These conflict with the Ruff formatter:
+  # - Conflicting lint rules | Ruff
+  #   https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+  "COM812",
+  # Reason: Docstrings are omitted when the block is 7 lines or fewer and self-evident, which Pylint checks with
+  # `docstring-min-length` instead.
+  "D101",
+  "D102",
+  "D103",
+  "D105",
+  "D106",
+  "D107",
+  # Reason: The line length is checked by `ruff format` and flake8.
+  "E501",
+]
+# Reason: Ruff doesn't implement these rules of flake8 plugins, and removes their `# noqa` as unused without this:
+# - external | Ruff
+#   https://docs.astral.sh/ruff/settings/#lint_external
+external = ["B043", "B901", "B903", "B907", "B909", "B950", "DUO", "H"]
+unfixable = ["SIM108"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+
+[tool.ruff.lint.mccabe]
+max-complexity = 5
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  # Reason: pytest uses plain `assert`:
+  # - assert (S101) | Ruff
+  #   https://docs.astral.sh/ruff/rules/assert/
+  "S101",
+  # Reason: Test classes and methods are self-describing by their names.
+  "D",
+  # Reason: Tests access private members to verify internal behavior.
+  "SLF001",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import sys
 from abc import ABC
@@ -358,26 +359,48 @@ class FirefoxScrapingBrowser(_BaseScrapingBrowser[_FirefoxHandles]):
 
 
 class ResponseChecker:
-    """Logs network responses whose URL contains a configured key fragment."""
+    """Logs network responses whose URL contains a configured key fragment.
 
-    def __init__(self, key: str) -> None:
+    The body isn't logged by default, since responses may contain personal data such as household accounts.
+    """
+
+    def __init__(self, key: str, *, log_level: int = logging.DEBUG, log_body: bool = False) -> None:
+        """Initialize.
+
+        Args:
+            key: The fragment of the URL of the responses to log.
+            log_level: The level to log the responses at.
+            log_body: Whether to log the JSON body of the responses as well as the status and the URL.
+        """
         self.logger = getLogger(__name__)
         self.key = key
+        self.log_level = log_level
+        self.log_body = log_body
 
     async def log_response(self, response: Response) -> None:
-        """Log the JSON body of matching non-static responses."""
+        """Log the status and the URL, and the JSON body if enabled, of matching non-static JSON responses."""
         url = response.url
         if self.key in url and not url.endswith((".js", ".css", ".png", ".svg", ".woff2")):
             with contextlib.suppress(Exception):
                 body = await response.json()
-                self.logger.info("[network] %s %s", response.status, url)
-                self.logger.info("[network] body: %s", body)
+                self.logger.log(self.log_level, "[network] %s %s", response.status, url)
+                if self.log_body:
+                    self.logger.log(self.log_level, "[network] body: %s", body)
 
 
 class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
     """Async context manager for a headless Chromium browser."""
 
-    def __init__(
+    # Reason: The public constructor takes many options as keyword-only arguments like Playwright's own
+    # `BrowserType.launch()`, and grouping them into an object would break the existing callers. Positional
+    # arguments, which callers could mix up, are still limited by PLR0917:
+    # - Ruff rule PLR0913 too-many-arguments
+    #   https://docs.astral.sh/ruff/rules/too-many-arguments/
+    # - Ruff rule PLR0917 too-many-positional-arguments
+    #   https://docs.astral.sh/ruff/rules/too-many-positional-arguments/
+    # - New rule: too many positional arguments · Issue #8946 · astral-sh/ruff
+    #   https://github.com/astral-sh/ruff/issues/8946
+    def __init__(  # noqa: PLR0913
         self,
         *,
         is_economizing: bool = False,
@@ -385,13 +408,26 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
         response_checker: ResponseChecker | None = None,
         take_screenshot: bool = False,
         screenshot_path: str = "final_state.png",
+        console_log_level: int | None = None,
     ) -> None:
+        """Initialize.
+
+        Args:
+            is_economizing: Whether to add the arguments to save memory.
+            storage_state: The file of the storage state to load into the context.
+            response_checker: The checker to log the responses, or None not to log them.
+            take_screenshot: Whether to save a screenshot of the page on exit.
+            screenshot_path: The path to save the screenshot on exit.
+            console_log_level: The level to log the messages of the browser console at, or None not to log them.
+                The messages aren't logged by default, since they may contain values of the page.
+        """
         super().__init__(
             _PlaywrightHandles(is_economizing=is_economizing, storage_state=storage_state),
             take_screenshot=take_screenshot,
             screenshot_path=screenshot_path,
         )
         self._response_checker = response_checker
+        self._console_log_level = console_log_level
 
     async def __aenter__(self) -> Self:
         await super().__aenter__()
@@ -401,6 +437,11 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
     async def enable_log_virtual_authenticator(self) -> None:
         """Enable logging of WebAuthn virtual authenticator usage and hide webdriver property for anti-bot evasion."""
         await self._handles.add_init_script(_WEBDRIVER_HIDE_SCRIPT)
-        self._handles.on_console(lambda msg: self.logger.info("[browser:%s] %s", msg.type, msg.text))
+        if self._console_log_level is not None:
+            self._handles.on_console(self._log_console)
         if self._response_checker:
             self._handles.on_response(self._response_checker.log_response)
+
+    def _log_console(self, message: ConsoleMessage) -> None:
+        if self._console_log_level is not None:
+            self.logger.log(self._console_log_level, "[browser:%s] %s", message.type, message.text)

@@ -66,6 +66,20 @@ class TestScrapingBrowser:
         with pytest.raises(RuntimeError):
             _ = ScrapingBrowser().context
 
+    async def test_console_not_logged_by_default(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+        async with ScrapingBrowser() as browser:
+            await browser.page.evaluate("console.log('secret value')")
+        assert not any("secret value" in record.getMessage() for record in caplog.records)
+
+    async def test_console_logged_at_given_level(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+        async with ScrapingBrowser(console_log_level=logging.INFO) as browser:
+            await browser.page.evaluate("console.log('secret value')")
+        assert [record.levelno for record in caplog.records if "secret value" in record.getMessage()] == [
+            logging.INFO,
+        ]
+
 
 @pytest.mark.xvfb
 class TestFirefoxScrapingBrowser:
@@ -82,12 +96,35 @@ class TestFirefoxScrapingBrowser:
         assert "cookies" in json.loads(path.read_text())
 
 
+async def request_api(response_checker: ResponseChecker) -> None:
+    async with ScrapingBrowser(response_checker=response_checker) as browser:
+        await browser.page.route("https://example.test/**", fulfill_json)
+        response = await browser.page.goto(URL_API)
+        assert response is not None
+        await response.finished()
+
+
 class TestResponseChecker:
-    async def test_log_response_matching_key(self, caplog: pytest.LogCaptureFixture) -> None:
+    async def test_log_response_without_body_by_default(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG)
-        async with ScrapingBrowser(response_checker=ResponseChecker("/api/")) as browser:
-            await browser.page.route("https://example.test/**", fulfill_json)
-            response = await browser.page.goto(URL_API)
-            assert response is not None
-            await response.finished()
-        assert any(URL_API in record.getMessage() for record in caplog.records)
+        await request_api(ResponseChecker("/api/"))
+        messages = [
+            (record.levelno, record.getMessage()) for record in caplog.records if "[network]" in record.getMessage()
+        ]
+        assert messages == [(logging.DEBUG, f"[network] 200 {URL_API}")]
+
+    async def test_log_response_with_body(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+        await request_api(ResponseChecker("/api/", log_level=logging.INFO, log_body=True))
+        messages = [
+            (record.levelno, record.getMessage()) for record in caplog.records if "[network]" in record.getMessage()
+        ]
+        assert messages == [
+            (logging.INFO, f"[network] 200 {URL_API}"),
+            (logging.INFO, "[network] body: {'balance': 12345}"),
+        ]
+
+    async def test_log_response_ignores_unmatched_key(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+        await request_api(ResponseChecker("/other/"))
+        assert not any("[network]" in record.getMessage() for record in caplog.records)

@@ -17,13 +17,13 @@ Repository = "https://github.com/yukihiko-shinoda/playwright-scraping"
 
 [dependency-groups]
 dev = [
-  # The `basic` extra installs the linters, the test tools, and the build tools run by `uv run inv`, and the
-  # `xenon` extra installs radon and xenon:
+  # The `basic` extra installs the linters, the test tools, and the build tools run by `uv run inv`. The `xenon`
+  # extra isn't installed, since the code complexity is checked by Ruff's mccabe (C901) instead:
   # - invokelint · PyPI
   #   https://pypi.org/project/invokelint/
   # - Zenn article of the recommended settings
   #   https://zenn.dev/y_shinoda/articles/python-development-settings-pyproject-toml
-  "invokelint[basic,xenon]>=0.23.0",
+  "invokelint[basic]>=0.23.0",
   "pytest-asyncio>=1.2",
 ]
 

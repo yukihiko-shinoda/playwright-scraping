@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 """The module about element."""
 
-from playwright.sync_api import Locator
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Locator
 
 __all__ = ["get_text"]
 

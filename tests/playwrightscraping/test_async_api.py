@@ -67,6 +67,21 @@ class TestScrapingBrowser:
         with pytest.raises(RuntimeError):
             _ = ScrapingBrowser().context
 
+    async def test_user_agent_follows_launched_browser_version(self) -> None:
+        async with ScrapingBrowser() as browser:
+            assert browser.context.browser is not None
+            major = browser.context.browser.version.split(".")[0]
+            user_agent = await browser.page.evaluate("navigator.userAgent")
+        assert f"Chrome/{major}.0.0.0" in user_agent
+        assert "Windows NT 10.0" in user_agent
+
+    async def test_two_browsers_at_same_time(self) -> None:
+        async with ScrapingBrowser() as browser1, ScrapingBrowser() as browser2:
+            await browser1.page.set_content(HTML)
+            await browser2.page.set_content(HTML)
+            assert await (await browser1.wait_for("#target")).inner_text() == "Hello"
+            assert await (await browser2.wait_for("#target")).inner_text() == "Hello"
+
     async def test_console_not_logged_by_default(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG)
         async with ScrapingBrowser() as browser:

@@ -20,6 +20,7 @@ from typing import Self
 
 from playwright.async_api import async_playwright
 
+from playwrightscraping.api_common import DEFAULT_REMOTE_DEBUGGING_PORT
 from playwrightscraping.api_common import LaunchArguments
 
 if TYPE_CHECKING:
@@ -142,15 +143,26 @@ class _BrowserHandles(ABC):
 
 
 class _PlaywrightHandles(_BrowserHandles):
-    def __init__(self, *, is_economizing: bool = False, storage_state: Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        is_economizing: bool = False,
+        storage_state: Path | None = None,
+        remote_debugging_port: int | None = DEFAULT_REMOTE_DEBUGGING_PORT,
+    ) -> None:
         super().__init__()
-        self.args = LaunchArguments(is_economizing=is_economizing, storage_state=storage_state)
+        self.args = LaunchArguments(
+            is_economizing=is_economizing,
+            storage_state=storage_state,
+            remote_debugging_port=remote_debugging_port,
+        )
 
     async def _launch(self, playwright: Playwright) -> Browser:
         return await playwright.chromium.launch(args=self.args.browser_args)
 
-    def _build_context_options(self, _browser: Browser) -> dict[str, Any]:
-        return self.args.context_options
+    def _build_context_options(self, browser: Browser) -> dict[str, Any]:
+        # Read the version from the launched browser, which works on every platform, as the Firefox version does.
+        return self.args.build_context_options(browser.version)
 
     async def _prepare_context(self, _context: BrowserContext) -> None:
         return
@@ -434,6 +446,7 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
         response_checker: ResponseChecker | None = None,
         take_screenshot: bool = False,
         screenshot_path: str = "final_state.png",
+        remote_debugging_port: int | None = DEFAULT_REMOTE_DEBUGGING_PORT,
         console_log_level: int | None = None,
     ) -> None:
         """Initialize.
@@ -444,11 +457,17 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
             response_checker: The checker to log the responses, or None not to log them.
             take_screenshot: Whether to save a screenshot of the page on exit.
             screenshot_path: The path to save the screenshot on exit.
+            remote_debugging_port: The port of the remote debugging. The default 0 lets Chromium choose a free port,
+                and None disables the remote debugging.
             console_log_level: The level to log the messages of the browser console at, or None not to log them.
                 The messages aren't logged by default, since they may contain values of the page.
         """
         super().__init__(
-            _PlaywrightHandles(is_economizing=is_economizing, storage_state=storage_state),
+            _PlaywrightHandles(
+                is_economizing=is_economizing,
+                storage_state=storage_state,
+                remote_debugging_port=remote_debugging_port,
+            ),
             take_screenshot=take_screenshot,
             screenshot_path=screenshot_path,
         )

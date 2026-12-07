@@ -98,6 +98,12 @@ class TestScrapingBrowser:
             logging.INFO,
         ]
 
+    @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="The headed browser requires a display")
+    async def test_headed(self) -> None:
+        async with ScrapingBrowser(headless=False) as browser:
+            await browser.page.set_content(HTML)
+            assert await (await browser.wait_for("#target", timeout=5)).inner_text() == "Hello"
+
 
 @pytest.mark.xvfb
 class TestFirefoxScrapingBrowser:

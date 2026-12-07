@@ -149,8 +149,10 @@ class _PlaywrightHandles(_BrowserHandles):
         is_economizing: bool = False,
         storage_state: Path | None = None,
         remote_debugging_port: int | None = DEFAULT_REMOTE_DEBUGGING_PORT,
+        headless: bool = True,
     ) -> None:
         super().__init__()
+        self.headless = headless
         self.args = LaunchArguments(
             is_economizing=is_economizing,
             storage_state=storage_state,
@@ -158,7 +160,7 @@ class _PlaywrightHandles(_BrowserHandles):
         )
 
     async def _launch(self, playwright: Playwright) -> Browser:
-        return await playwright.chromium.launch(args=self.args.browser_args)
+        return await playwright.chromium.launch(args=self.args.browser_args, headless=self.headless)
 
     def _build_context_options(self, browser: Browser) -> dict[str, Any]:
         # Read the version from the launched browser, which works on every platform, as the Firefox version does.
@@ -427,7 +429,7 @@ class ResponseChecker:
 
 
 class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
-    """Async context manager for a headless Chromium browser."""
+    """Async context manager for a Chromium browser, headless by default."""
 
     # Reason: The public constructor takes many options as keyword-only arguments like Playwright's own
     # `BrowserType.launch()`, and grouping them into an object would break the existing callers. Positional
@@ -448,6 +450,7 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
         screenshot_path: str = "final_state.png",
         remote_debugging_port: int | None = DEFAULT_REMOTE_DEBUGGING_PORT,
         console_log_level: int | None = None,
+        headless: bool = True,
     ) -> None:
         """Initialize.
 
@@ -461,12 +464,15 @@ class ScrapingBrowser(_BaseScrapingBrowser[_PlaywrightHandles]):
                 and None disables the remote debugging.
             console_log_level: The level to log the messages of the browser console at, or None not to log them.
                 The messages aren't logged by default, since they may contain values of the page.
+            headless: Whether to run the browser in headless mode. Set False to show the browser window, for example
+                to watch the scraping while testing. A display is required, such as a desktop or Xvfb on Linux.
         """
         super().__init__(
             _PlaywrightHandles(
                 is_economizing=is_economizing,
                 storage_state=storage_state,
                 remote_debugging_port=remote_debugging_port,
+                headless=headless,
             ),
             take_screenshot=take_screenshot,
             screenshot_path=screenshot_path,

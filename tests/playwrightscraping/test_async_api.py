@@ -7,17 +7,24 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import TYPE_CHECKING
 
 import pytest
+from playwright.async_api import Error
 
 from playwrightscraping.async_api import FirefoxScrapingBrowser
 from playwrightscraping.async_api import ResponseChecker
 from playwrightscraping.async_api import ScrapingBrowser
+from playwrightscraping.async_api import _BrowserHandles
+from playwrightscraping.async_api import _FirefoxHandles
+from playwrightscraping.async_api import _PlaywrightHandles
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import Any
 
+    from playwright.async_api import Browser
     from playwright.async_api import Route
 
 HTML = '<html><body><p id="target">Hello</p></body></html>'
@@ -29,6 +36,68 @@ URL_API = "https://example.test/api/balance"
 
 async def fulfill_json(route: Route) -> None:
     await route.fulfill(status=200, content_type="application/json", body=json.dumps({"balance": 12345}))
+
+
+class BodyError(Exception):
+    """The error raised in the body of `async with` to test the exit."""
+
+
+async def raise_in_body(browser: ScrapingBrowser) -> None:
+    async with browser:
+        raise BodyError
+
+
+async def enter_and_exit(browser: ScrapingBrowser) -> None:
+    async with browser:
+        pass
+
+
+def is_closed(browser: ScrapingBrowser | _BrowserHandles) -> bool:
+    assert browser.context.browser is not None
+    return not browser.context.browser.is_connected()
+
+
+async def enter_and_exit_handles(handles: _BrowserHandles) -> None:
+    async with handles:
+        pass
+
+
+class InspectableHandles(_PlaywrightHandles):
+    """Chromium handles that tell whether the browser is closed, even when the context wasn't created."""
+
+    @property
+    def is_browser_closed(self) -> bool:
+        return self._browser is not None and not self._browser.is_connected()
+
+
+class HarRecordingHandles(_PlaywrightHandles):
+    """Chromium handles recording HAR, whose `context.close()` fails when the HAR path is a directory."""
+
+    def __init__(self, har_path: Path) -> None:
+        super().__init__()
+        self._har_path = har_path
+
+    def _build_context_options(self, browser: Browser) -> dict[str, Any]:
+        return {**super()._build_context_options(browser), "record_har_path": self._har_path}
+
+
+class InspectableFirefoxHandles(_FirefoxHandles):
+    """Firefox handles that tell whether Xvfb is stopped."""
+
+    @property
+    def is_xvfb_stopped(self) -> bool:
+        return self._xvfb is None or self._xvfb.returncode is not None
+
+
+class HarRecordingFirefoxHandles(InspectableFirefoxHandles):
+    """Firefox handles recording HAR, whose `context.close()` fails when the HAR path is a directory."""
+
+    def __init__(self, har_path: Path) -> None:
+        super().__init__(xvfb_display=":97")
+        self._har_path = har_path
+
+    def _build_context_options(self, browser: Browser) -> dict[str, Any]:
+        return {**super()._build_context_options(browser), "record_har_path": self._har_path}
 
 
 class TestScrapingBrowser:
@@ -64,6 +133,34 @@ class TestScrapingBrowser:
         async with ScrapingBrowser(take_screenshot=True, screenshot_path=str(path)) as browser:
             await browser.page.set_content(HTML)
         assert path.stat().st_size > 0
+
+    async def test_screenshot_failure_keeps_body_error_and_closes(
+        self,
+        unwritable_screenshot_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A failed screenshot after a failed body is logged with its traceback, without hiding the body's error."""
+        browser = ScrapingBrowser(take_screenshot=True, screenshot_path=str(unwritable_screenshot_path))
+        with pytest.raises(BodyError) as exc_info:
+            await raise_in_body(browser)
+        assert exc_info.value.__context__ is None
+        warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+        assert [record.getMessage() for record in warnings] == [
+            f"Failed to take the screenshot on exit: {unwritable_screenshot_path}"
+        ]
+        assert warnings[0].exc_info is not None
+        assert isinstance(warnings[0].exc_info[1], OSError)
+        assert is_closed(browser)
+
+    async def test_screenshot_failure_after_successful_body_raises_and_closes(
+        self,
+        unwritable_screenshot_path: Path,
+    ) -> None:
+        """A failed screenshot after a successful body is raised, after the handles are closed."""
+        browser = ScrapingBrowser(take_screenshot=True, screenshot_path=str(unwritable_screenshot_path))
+        with pytest.raises(OSError, match=re.escape(str(unwritable_screenshot_path))):
+            await enter_and_exit(browser)
+        assert is_closed(browser)
 
     async def test_context_raises_before_enter(self) -> None:
         with pytest.raises(RuntimeError):
@@ -125,6 +222,40 @@ class TestFirefoxScrapingBrowser:
         display = os.environ.get("DISPLAY")
         async with FirefoxScrapingBrowser(xvfb_display=":98"):
             assert os.environ.get("DISPLAY") == display
+
+
+class TestBrowserHandles:
+    """Tests for _BrowserHandles."""
+
+    async def test_aexit_closes_browser_when_context_close_fails(self, unwritable_har_path: Path) -> None:
+        handles = HarRecordingHandles(unwritable_har_path)
+        with pytest.raises(Error, match="EISDIR"):
+            await enter_and_exit_handles(handles)
+        assert is_closed(handles)
+
+    async def test_aenter_closes_browser_when_context_creation_fails(self, missing_storage_state_path: Path) -> None:
+        handles = InspectableHandles(storage_state=missing_storage_state_path)
+        with pytest.raises(Error, match="Error reading storage state"):
+            await enter_and_exit_handles(handles)
+        assert handles.is_browser_closed
+
+
+@pytest.mark.xvfb
+class TestFirefoxHandles:
+    """Tests for _FirefoxHandles."""
+
+    async def test_aexit_stops_xvfb_when_close_fails(self, unwritable_har_path: Path) -> None:
+        handles = HarRecordingFirefoxHandles(unwritable_har_path)
+        with pytest.raises(Error, match="EISDIR"):
+            await enter_and_exit_handles(handles)
+        assert is_closed(handles)
+        assert handles.is_xvfb_stopped
+
+    async def test_aenter_stops_xvfb_when_opening_fails(self, missing_storage_state_path: Path) -> None:
+        handles = InspectableFirefoxHandles(storage_state=missing_storage_state_path, xvfb_display=":96")
+        with pytest.raises(Error):
+            await enter_and_exit_handles(handles)
+        assert handles.is_xvfb_stopped
 
 
 async def request_api(response_checker: ResponseChecker) -> None:

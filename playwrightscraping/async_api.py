@@ -26,6 +26,7 @@ from playwrightscraping.api_common import LaunchArguments
 if TYPE_CHECKING:
     from collections.abc import Awaitable
     from collections.abc import Callable
+    from collections.abc import Iterator
     from types import TracebackType
 
     from playwright.async_api import Browser
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from playwright.async_api import Response
 
 _JS_DIR = Path(__file__).parent / "js"
+_logger = getLogger(__name__)
 
 
 __all__ = [
@@ -66,6 +68,25 @@ class ScrapingBrowserProtocol(Protocol):
     async def storage_state(self, path: Path) -> None: ...
 
 
+@contextlib.contextmanager
+def _log_failure(message: str, *args: object) -> Iterator[None]:
+    """Log an exception raised in the block as a warning with its traceback, instead of raising it.
+
+    Used for a best-effort step taken while another exception is propagating, so that a failure of the step doesn't
+    replace that exception.
+    """
+    try:
+        yield
+    # Reason: A failure of any type in the best-effort step would replace the exception being propagated, which
+    # Playwright hides further by re-raising with `from None`, so every Exception is logged instead of narrowed:
+    # - broad-exception-caught / W0718 | Pylint
+    #   https://pylint.readthedocs.io/en/stable/user_guide/messages/warning/broad-exception-caught.html
+    # - Built-in Exceptions: Exception context | Python
+    #   https://docs.python.org/3/library/exceptions.html#exception-context
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.warning(message, *args, exc_info=True)
+
+
 class _BrowserHandles(ABC):
     """Own the Playwright, browser, context, and first page, and close them in reverse order.
 
@@ -79,13 +100,22 @@ class _BrowserHandles(ABC):
         self._page: Page | None = None
 
     async def __aenter__(self) -> Self:
-        """Start Playwright, launch browser, and create context and first page."""
-        self._playwright = await async_playwright().start()
-        self._browser = await self._launch(self._playwright)
-        self._context = await self._browser.new_context(**self._build_context_options(self._browser))
-        await self._prepare_context(self._context)
-        self._page = await self._context.new_page()
-        await self._prepare_page(self._context, self._page)
+        """Start Playwright, launch browser, and create context and first page.
+
+        If any step fails, close what was already opened before raising, since `async with` doesn't call `__aexit__`
+        when `__aenter__` raises. `self.__aexit__` is used so that subclasses close their own resources as well.
+        """
+        try:
+            self._playwright = await async_playwright().start()
+            self._browser = await self._launch(self._playwright)
+            self._context = await self._browser.new_context(**self._build_context_options(self._browser))
+            await self._prepare_context(self._context)
+            self._page = await self._context.new_page()
+            await self._prepare_page(self._context, self._page)
+        except BaseException:
+            with _log_failure("Failed to close the browser after failing to open it"):
+                await self.__aexit__(None, None, None)
+            raise
         return self
 
     async def __aexit__(
@@ -94,13 +124,21 @@ class _BrowserHandles(ABC):
         _exc_value: BaseException | None,
         _traceback: TracebackType | None,
     ) -> None:
-        """Close context, browser, and stop Playwright if open."""
-        if self._context:
-            await self._context.close()
-        if self._browser:
-            await self._browser.close()
-        if self._playwright:
-            await self._playwright.stop()
+        """Close context, browser, and stop Playwright if open.
+
+        Each step runs even when an earlier one fails, so that a failed `context.close()` doesn't leave the browser
+        process and Playwright running. The callbacks run in reverse order of registration.
+        """
+        # The stack is assigned before `async with` because, when `async with` directly follows the docstring,
+        # docformatter inserts a blank line after the docstring, which Ruff D202 then removes, on every lint run.
+        stack = contextlib.AsyncExitStack()
+        async with stack:
+            if self._playwright:
+                stack.push_async_callback(self._playwright.stop)
+            if self._browser:
+                stack.push_async_callback(self._browser.close)
+            if self._context:
+                stack.push_async_callback(self._context.close)
 
     @abstractmethod
     async def _launch(self, playwright: Playwright) -> Browser: ...
@@ -251,8 +289,10 @@ class _FirefoxHandles(_BrowserHandles):
         _exc_value: BaseException | None,
         _traceback: TracebackType | None,
     ) -> None:
-        await super().__aexit__(_exc_type, _exc_value, _traceback)
-        await self._stop_xvfb()
+        try:
+            await super().__aexit__(_exc_type, _exc_value, _traceback)
+        finally:
+            await self._stop_xvfb()
 
     def _build_env(self) -> dict[str, str | float | bool] | None:
         """Return the environment variables of the browser process, which uses Xvfb's display on Linux.
@@ -338,9 +378,25 @@ class _BaseScrapingBrowser[HandlesT: _BrowserHandles]:
         _exc_value: BaseException | None,
         _traceback: TracebackType | None,
     ) -> None:
-        if self._take_screenshot:
+        """Take the exit screenshot if enabled, and always close the handles.
+
+        A failed screenshot never replaces the exception raised in the body: it is logged as a warning instead,
+        since the page that made the body fail (e.g. one that never fires "load") usually makes the screenshot fail
+        too. After a successful body, the screenshot failure is raised, since the screenshot was requested explicitly
+        and there's no other error to report.
+        """
+        try:
+            if self._take_screenshot:
+                await self._take_exit_screenshot(body_failed=_exc_value is not None)
+        finally:
+            await self._handles.__aexit__(_exc_type, _exc_value, _traceback)
+
+    async def _take_exit_screenshot(self, *, body_failed: bool) -> None:
+        if not body_failed:
             await self._handles.screenshot(path=self._screenshot_path)
-        await self._handles.__aexit__(_exc_type, _exc_value, _traceback)
+            return
+        with _log_failure("Failed to take the screenshot on exit: %s", self._screenshot_path):
+            await self._handles.screenshot(path=self._screenshot_path)
 
     @property
     def context(self) -> BrowserContext:

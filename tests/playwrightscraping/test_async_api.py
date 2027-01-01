@@ -148,7 +148,7 @@ class TestScrapingBrowser:
         assert [record.getMessage() for record in warnings] == [
             f"Failed to take the screenshot on exit: {unwritable_screenshot_path}"
         ]
-        assert warnings[0].exc_info is not None
+        assert warnings[0].exc_info
         assert isinstance(warnings[0].exc_info[1], OSError)
         assert is_closed(browser)
 

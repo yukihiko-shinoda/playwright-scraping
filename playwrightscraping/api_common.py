@@ -14,11 +14,13 @@ import re
 import subprocess  # nosec B404
 import warnings
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 from typing import Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Mapping
 
 __all__ = [
     "DEFAULT_BROWSER_ARGS",
@@ -97,10 +99,12 @@ def _build_extra_http_headers(major: str) -> dict[str, str]:
     }
 
 
-_DEPRECATED_CONSTANT_BUILDERS: dict[str, Callable[[str], str | dict[str, str]]] = {
-    "DEFAULT_CUSTOM_USER_AGENT": _build_user_agent,
-    "DEFAULT_EXTRA_HTTP_HEADERS": _build_extra_http_headers,
-}
+_DEPRECATED_CONSTANT_BUILDERS: Mapping[str, Callable[[str], str | dict[str, str]]] = MappingProxyType(
+    {
+        "DEFAULT_CUSTOM_USER_AGENT": _build_user_agent,
+        "DEFAULT_EXTRA_HTTP_HEADERS": _build_extra_http_headers,
+    }
+)
 
 
 def __getattr__(name: str) -> str | dict[str, str]:
@@ -124,12 +128,12 @@ def __getattr__(name: str) -> str | dict[str, str]:
     return builder(_chromium_major_version())
 
 
-DEFAULT_BROWSER_ARGS = [
+DEFAULT_BROWSER_ARGS = (
     # To avoid detection as a headless browser from some websites
     "--disable-blink-features=AutomationControlled",
     # To print PDF without print dialog
     "--kiosk-printing",
-]
+)
 # To print PDF in headless mode without opening a new tab, the remote debugging is enabled.
 # Port 0 lets Chromium choose a free port, so that 2 browsers launched at the same time don't conflict:
 # - Run Chromium with flags | The Chromium Projects
@@ -144,18 +148,18 @@ DEFAULT_REMOTE_DEBUGGING_PORT = 0
 #   https://adieuadieu.medium.com/running-headless-chrome-on-aws-lambda-fa82ad33a9eb
 # Note: Playwright doesn't require the root user check that Selenium did
 # Playwright can run as root without --no-sandbox issues
-ECONOMIZING_BROWSER_ARGS = [
+ECONOMIZING_BROWSER_ARGS = (
     "--disable-dev-shm-usage",
     "--disable-extensions",
     "--disable-gpu",
     # - ヘッドレスChrome(Chromium)がzombie processを生み出してしまう場合の対処法 #puppeteer - Qiita
     #   https://qiita.com/grainrigi/blob/3f13b949310b669d08bb
     "--no-zygote",
-]
+)
 # How to prevent crash due to out of memory:
 # - herokuでselenium利用時にクラッシュする場合の解決方法 #Python - Qiita
 #   https://qiita.com/kozasa/items/8a9d181e43fa0a85f6e5#%EF%BC%91-selenium%E3%81%AE%E5%BC%95%E6%95%B0%E3%81%AB%E7%9C%81%E3%83%A1%E3%83%A2%E3%83%AA%E5%8C%96%E3%81%99%E3%82%8B%E3%81%9F%E3%82%81%E3%81%AE%E5%BC%95%E6%95%B0%E3%82%92%E3%81%A4%E3%81%91%E3%82%8B
-DEFAULT_BROWSER_VIEW_PORT = {"width": 1280, "height": 900}
+DEFAULT_BROWSER_VIEW_PORT: Mapping[str, int] = MappingProxyType({"width": 1280, "height": 900})
 
 
 class LaunchArguments:
@@ -178,9 +182,9 @@ class LaunchArguments:
             remote_debugging_port: The port of the remote debugging. The default 0 lets Chromium choose a free port,
                 and None disables the remote debugging.
         """
-        extra = ECONOMIZING_BROWSER_ARGS if is_economizing else []
+        extra = ECONOMIZING_BROWSER_ARGS if is_economizing else ()
         port = [] if remote_debugging_port is None else [f"--remote-debugging-port={remote_debugging_port}"]
-        self.browser_args = DEFAULT_BROWSER_ARGS + port + extra
+        self.browser_args = [*DEFAULT_BROWSER_ARGS, *port, *extra]
         self.storage_state = storage_state
         self.record_video_dir = record_video_dir
 
@@ -222,8 +226,9 @@ class LaunchArguments:
         """
         major = _chromium_major_version() if chromium_version is None else chromium_version.split(".")[0]
         opts: dict[str, Any] = {
-            "viewport": DEFAULT_BROWSER_VIEW_PORT,
-            "record_video_size": DEFAULT_BROWSER_VIEW_PORT,
+            # Copied into dict, since Playwright sends the options as JSON, which MappingProxyType can't be encoded to
+            "viewport": dict(DEFAULT_BROWSER_VIEW_PORT),
+            "record_video_size": dict(DEFAULT_BROWSER_VIEW_PORT),
             "user_agent": _build_user_agent(major),
             "extra_http_headers": _build_extra_http_headers(major),
             "accept_downloads": True,

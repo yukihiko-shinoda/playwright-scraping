@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import json
+
 # Reason: The test runs a child Python process to verify that importing the package doesn't start a subprocess:
 # - Blacklist Imports (B404: import_subprocess) | Bandit
 #   https://bandit.readthedocs.io/en/latest/blacklists/blacklist_imports.html
@@ -91,6 +93,12 @@ class TestLaunchArguments:
         headers = LaunchArguments().build_context_options("159.0.8154.6")["extra_http_headers"]
         assert headers["sec-ch-ua"].startswith('"Chromium";v="159"')
         assert headers["sec-ch-ua-platform"] == '"Windows"'
+
+    @pytest.mark.parametrize("key", ["viewport", "record_video_size"])
+    def test_build_context_options_size_is_json_serializable(self, key: str) -> None:
+        """Playwright sends the sizes as JSON, so they must not be a read-only mapping."""
+        size = LaunchArguments().build_context_options("159.0.8154.6")[key]
+        assert json.loads(json.dumps(size)) == {"width": 1280, "height": 900}
 
     def test_build_context_options_without_storage_state_and_video(self) -> None:
         options = LaunchArguments().build_context_options("159.0.8154.6")

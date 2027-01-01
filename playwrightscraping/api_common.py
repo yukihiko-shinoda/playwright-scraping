@@ -14,11 +14,13 @@ import re
 import subprocess  # nosec B404
 import warnings
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 from typing import Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Mapping
 
 __all__ = [
     "DEFAULT_BROWSER_ARGS",
@@ -97,10 +99,12 @@ def _build_extra_http_headers(major: str) -> dict[str, str]:
     }
 
 
-_DEPRECATED_CONSTANT_BUILDERS: dict[str, Callable[[str], str | dict[str, str]]] = {
-    "DEFAULT_CUSTOM_USER_AGENT": _build_user_agent,
-    "DEFAULT_EXTRA_HTTP_HEADERS": _build_extra_http_headers,
-}
+_DEPRECATED_CONSTANT_BUILDERS: Mapping[str, Callable[[str], str | dict[str, str]]] = MappingProxyType(
+    {
+        "DEFAULT_CUSTOM_USER_AGENT": _build_user_agent,
+        "DEFAULT_EXTRA_HTTP_HEADERS": _build_extra_http_headers,
+    }
+)
 
 
 def __getattr__(name: str) -> str | dict[str, str]:
